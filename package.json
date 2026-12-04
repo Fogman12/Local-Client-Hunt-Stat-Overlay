@@ -1,0 +1,13 @@
+{
+  "name": "hunt-kda-local-overlay",
+  "version": "1.0.0",
+  "description": "Hunt: Showdown KDA board as an always-on-top overlay over the game",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "electron": "^45.6.1"
+  }
+}

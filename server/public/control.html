@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hunt KDA Control</title>
+<style>
+  :root { color-scheme: dark; --bg:#17110d; --panel:#231a14; --line:#3a2c22; --text:#ecdcc8; --muted:#a8937d; --accent:#d9822b; --red:#b8382a; --green:#5b8f3a; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.4 system-ui, 'Segoe UI', sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 24px 18px 40px; }
+  h1 { font-size: 20px; margin: 0 0 4px; letter-spacing: .5px; }
+  .status { color: var(--muted); font-size: 13px; margin-bottom: 20px; display:flex; gap:14px; flex-wrap:wrap; }
+  .dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:6px; background:#666; vertical-align:middle; }
+  .dot.ok { background: var(--green); } .dot.bad { background: var(--red); } .dot.live { background: var(--accent); }
+  .grid { display:grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px; }
+  .card h2 { margin:0; font-size:12px; text-transform:uppercase; letter-spacing:1.5px; color:var(--muted); font-weight:600; }
+  .num { font-size: 44px; font-weight: 700; font-variant-numeric: tabular-nums; margin: 2px 0 10px; }
+  .row { display:flex; gap:8px; }
+  button { flex:1; font: inherit; font-weight:600; color:var(--text); background:#33261c; border:1px solid #4a3828; border-radius:8px; padding:10px 0; cursor:pointer; }
+  button:hover { background:#3f2f22; } button:active { transform: translateY(1px); }
+  button.plus { background:#5a3415; border-color:#7a4a1f; }
+  .wide { margin-top: 12px; }
+  .summary { display:grid; grid-template-columns: repeat(4,1fr); gap:12px; margin-top:12px; }
+  .summary .num { font-size: 30px; margin:2px 0 0; }
+  label { font-size:13px; color:var(--muted); display:block; margin-bottom:6px; }
+  input { width:100%; font:inherit; color:var(--text); background:#120d0a; border:1px solid var(--line); border-radius:8px; padding:9px 10px; }
+  .hint { color: var(--muted); font-size: 13px; margin: 0 0 10px; }
+  #ltSummary { margin: 10px 0 0; }
+  .row > div { flex: 1; }
+  .danger { background:#3a1612; border-color:#5c2018; }
+  .urls { font-family: ui-monospace, Consolas, monospace; font-size:12.5px; color:var(--muted); line-height:1.8; }
+  .urls code { color: var(--text); }
+  @media (max-width: 600px) { .grid, .summary { grid-template-columns: 1fr 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Hunt KDA Control</h1>
+  <div class="status">
+    <span><span class="dot" id="connDot"></span><span id="conn">Connecting…</span></span>
+    <span><span class="dot" id="logDot"></span><span id="logText">Game log</span></span>
+    <span><span class="dot" id="matchDot"></span><span id="matchText">Lobby</span></span>
+  </div>
+
+  <div class="grid">
+    <div class="card"><h2>Kills</h2><div class="num" id="kills">0</div>
+      <div class="row"><button data-a="kill" data-n="-1">−1</button><button class="plus" data-a="kill">+1</button></div></div>
+    <div class="card"><h2>Deaths</h2><div class="num" id="deaths">0</div>
+      <div class="row"><button data-a="death" data-n="-1">−1</button><button class="plus" data-a="death">+1</button></div></div>
+    <div class="card"><h2>Assists</h2><div class="num" id="assists">0</div>
+      <div class="row"><button data-a="assist" data-n="-1">−1</button><button class="plus" data-a="assist">+1</button></div></div>
+  </div>
+
+  <div class="summary">
+    <div class="card"><h2>KDA</h2><div class="num" id="kda">0.00</div></div>
+    <div class="card"><h2>Matches</h2><div class="num" id="matches">0</div></div>
+    <div class="card"><h2>Extracts</h2><div class="num" id="extracts">0</div></div>
+    <div class="card"><h2>Win rate</h2><div class="num" id="winRate">—</div></div>
+  </div>
+
+  <div class="card wide">
+    <h2 style="margin-bottom:10px">Matches (normally automatic from the game log)</h2>
+    <div class="row">
+      <button data-a="extract">+ Extracted</button>
+      <button data-a="died">+ Died</button>
+      <button data-a="undo">Undo last change</button>
+    </div>
+  </div>
+
+  <div class="card wide">
+    <h2 style="margin-bottom:10px">Lifetime &amp; session</h2>
+    <p class="hint">Enter your lifetime totals from before tonight (Hunt's stats screen). "vs lifetime" shows how tonight moves your lifetime KDA.</p>
+    <div class="row" style="align-items:end">
+      <div><label for="ltKills">Lifetime kills</label><input id="ltKills" inputmode="numeric" placeholder="e.g. 2140"></div>
+      <div><label for="ltDeaths">Lifetime deaths</label><input id="ltDeaths" inputmode="numeric" placeholder="e.g. 1010"></div>
+      <div><label for="ltAssists">Lifetime assists</label><input id="ltAssists" inputmode="numeric" placeholder="e.g. 630"></div>
+      <button id="saveLifetime">Save</button>
+    </div>
+    <div class="hint" id="ltSummary"></div>
+    <div class="row" style="margin-top:10px">
+      <button class="danger" id="reset">New session</button>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <button data-a="test" data-what="extract">Preview EXTRACTED stamp</button>
+      <button data-a="test" data-what="death">Preview DEAD stamp</button>
+    </div>
+  </div>
+
+  <div class="card wide">
+    <h2 style="margin-bottom:8px">Touch Portal URLs (HTTP GET)</h2>
+    <div class="urls" id="urls"></div>
+  </div>
+</main>
+<script>
+  const $ = id => document.getElementById(id);
+  const call = (a, params = {}) => fetch(`/api/${a}?` + new URLSearchParams(params)).then(r => r.json());
+
+  document.querySelectorAll('button[data-a]').forEach(b => b.addEventListener('click', () => {
+    const p = {};
+    if (b.dataset.n) p.n = b.dataset.n;
+    if (b.dataset.what) p.what = b.dataset.what;
+    call(b.dataset.a, p);
+  }));
+  $('saveLifetime').onclick = () => { lifetimeTouched = false; call('set', { lifetimeKills: $('ltKills').value, lifetimeDeaths: $('ltDeaths').value, lifetimeAssists: $('ltAssists').value }); };
+  $('reset').onclick = () => { if (confirm('Start a new session? Tonight\'s numbers go back to 0 (Undo can bring them back).')) call('reset'); };
+
+  const base = location.origin;
+  $('urls').innerHTML = [
+    ['Kill +1', '/api/kill'], ['Kill −1', '/api/kill?n=-1'],
+    ['Death +1', '/api/death'], ['Death −1', '/api/death?n=-1'],
+    ['Assist +1', '/api/assist'], ['Assist −1', '/api/assist?n=-1'],
+    ['Undo', '/api/undo'], ['Extracted', '/api/extract'], ['Died', '/api/died'],
+  ].map(([l, u]) => `${l}: <code>${base}${u}</code>`).join('<br>');
+
+  let lifetimeTouched = false;
+  ['ltKills', 'ltDeaths', 'ltAssists'].forEach(id => $(id).addEventListener('input', () => lifetimeTouched = true));
+
+  function render(s) {
+    for (const k of ['kills', 'deaths', 'assists', 'matches', 'extracts']) $(k).textContent = s[k];
+    $('kda').textContent = s.kda.toFixed(2);
+    $('winRate').textContent = s.winRate == null ? '—' : s.winRate + '%';
+    if (!lifetimeTouched && s.lifetime) {
+      $('ltKills').value = s.lifetime.kills ?? ''; $('ltDeaths').value = s.lifetime.deaths ?? ''; $('ltAssists').value = s.lifetime.assists ?? '';
+    }
+    $('ltSummary').textContent = s.lifetimeKda == null ? 'Lifetime not set: the overlay hides the arrow until you save all three totals.'
+      : `Lifetime KDA before tonight ${s.lifetimeKda.toFixed(4)} → with tonight ${s.lifetimeNow.toFixed(4)}` + (s.delta == null ? '' : ` (${s.delta >= 0 ? '+' : '−'}${Math.abs(s.delta).toFixed(4)})`);
+    $('logDot').className = 'dot ' + (s.live.logFound ? 'ok' : 'bad');
+    $('logText').textContent = s.live.logFound ? 'Game log found' : 'Game log not found (is Hunt installed at the path in config.json?)';
+    $('matchDot').className = 'dot ' + (s.live.inMatch ? 'live' : '');
+    $('matchText').textContent = s.live.inMatch ? `In match · downed ${s.live.downs}×` : (s.live.lastResult ? `Lobby · last match: ${s.live.lastResult === 'extract' ? 'extracted' : 'died'}` : 'Lobby');
+  }
+  function connect() {
+    const es = new EventSource('/api/events');
+    es.onopen = () => { $('conn').textContent = 'Connected'; $('connDot').className = 'dot ok'; };
+    es.onmessage = e => render(JSON.parse(e.data).state);
+    es.onerror = () => { $('conn').textContent = 'Server not running'; $('connDot').className = 'dot bad'; es.close(); setTimeout(connect, 2000); };
+  }
+  connect();
+</script>
+</body>
+</html>
