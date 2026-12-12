@@ -22,8 +22,9 @@ Set Hunt's **Window Mode** to **Borderless** or **Windowed**. In exclusive **Ful
 
 ## Where the stats come from
 - If the stream `start.bat` server is already running, the overlay uses it. You get the same numbers as OBS and the same Touch Portal buttons.
-- If it isn't running, the overlay starts its own copy from the `server` folder. That copy also serves OBS at `http://localhost:7777/`, so you can use just this app instead of `start.bat`.
+- If it isn't running, the overlay starts its own copy from the `server` folder. That copy also serves OBS at `http://localhost:7777/`, so you can use just this app instead of `start.bat` from the stream obs app.
 - Settings such as lifetime totals, `deathTracking` and the `gameLog` path are in `server/config.json`. They work the same way as in the main overlay.
+- The board, win streak (W/L with 🔥 and 💩), lifetime arrow and stamps are identical to the OBS overlay.
 
 ## Hotkeys
 These work while you're in the game.

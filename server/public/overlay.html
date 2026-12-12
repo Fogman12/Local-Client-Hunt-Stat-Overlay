@@ -14,13 +14,18 @@
     --board-h: 920px;
   }
   html, body { margin: 0; background: transparent; overflow: hidden; }
-  /* The board is drawn at its native 533x920 and scaled to whatever size the OBS source is */
+  /* The stage is drawn at its native size (533x920 board, or 2000x1125 intermission scene)
+     and scaled to whatever size the OBS source is */
   #stage {
     position: absolute; left: 0; top: 0;
     width: var(--board-w); height: var(--board-h);
     transform-origin: 0 0;
+    background-size: 100% 100%;
   }
   #board { position: absolute; inset: 0; width: 100%; height: 100%; }
+  /* all the stats, laid out in board pixels; on the intermission scene this whole sheet is
+     scaled and moved onto the scene's own parchment */
+  #sheet { position: absolute; left: 0; top: 0; width: 533px; height: 920px; transform-origin: 0 0; }
 
   .val {
     position: absolute;
@@ -49,7 +54,7 @@
            text-shadow: 0 0 6px var(--ember), 0 0 18px var(--ember), 0 0 32px #ff3c00; }
     25%  { opacity: 1; transform: scale(1); color: #ffb04a;
            text-shadow: 0 0 6px var(--ember), 0 0 16px #ff5a00; }
-    100% { color: var(--ink); }
+    /* no 100% frame: it cools to the element's own colour (ink, green or red) */
   }
   /* kills get a hotter flash */
   .val.hot > span.in { animation: burnInHot 1.4s ease-out; }
@@ -58,14 +63,107 @@
            text-shadow: 0 0 8px #ffcf6a, 0 0 24px var(--ember), 0 0 48px #ff2a00; }
     20%  { opacity: 1; transform: scale(1) rotate(0); color: #ff9a3a;
            text-shadow: 0 0 8px var(--ember), 0 0 22px #ff3c00; }
-    100% { color: var(--ink); }
   }
 
   .pct { font-size: .62em; margin-left: 2px; vertical-align: .42em; }
 
+  /* ---------- Win streak: W5 green / L3 red ---------- */
+  #streak.win  { color: #2c6e1f; }
+  #streak.loss { color: #7d1a12; }
+  /* .sicon holds the scorch mark (W5+); the <i> inside is the emoji itself */
+  .sicon {
+    display: inline-block; position: relative; margin-left: 8px;
+    font-family: 'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji', sans-serif;
+    font-weight: 400; font-size: .55em; vertical-align: .28em;
+    text-shadow: none;
+  }
+  /* thin dark-brown outline so the emoji reads on the orange paper */
+  .sicon > i {
+    font-style: normal; display: inline-block; position: relative; z-index: 1;
+    filter: drop-shadow(1.2px 0 0 #2a1206) drop-shadow(-1.2px 0 0 #2a1206)
+            drop-shadow(0 1.2px 0 #2a1206) drop-shadow(0 -1.2px 0 #2a1206);
+  }
+  #streak.heat1 .sicon > i {
+    filter: drop-shadow(1.2px 0 0 #2a1206) drop-shadow(-1.2px 0 0 #2a1206)
+            drop-shadow(0 1.2px 0 #2a1206) drop-shadow(0 -1.2px 0 #2a1206)
+            drop-shadow(0 0 6px #ff6a00);
+  }
+  /* 3-4 wins: small flame, warm ember glow on the number */
+  #streak.heat1 > span:not(.in):not(.out) {
+    text-shadow: 0 1.5px 0 rgba(255,228,185,.45), 0 0 6px rgba(255,120,20,.6), 0 0 16px rgba(255,80,0,.35);
+  }
+  /* 5+ wins: big flickering flame, the number pulses with heat */
+  #streak.heat2 > span:not(.in):not(.out) { animation: heatPulse 1.8s ease-in-out infinite; }
+  /* W5+: a small burnt patch in the paper behind the big flame. No edge: it goes from
+     charred brown at the centre through scorched reddish-brown out into the parchment.
+     The emoji covers the middle ~1em, so the darkness has to reach past its edge. */
+  #streak.heat2 .sicon { font-size: .9em; vertical-align: .06em; margin-left: 10px; }
+  #streak.heat2 .sicon::before {
+    content: ''; position: absolute; left: 50%; top: 55%;
+    width: 1.6em; height: 1.5em; border-radius: 50%;
+    transform: translate(-50%, -50%);
+    background: radial-gradient(closest-side,
+      rgba(28,9,2,.9) 0%, rgba(30,10,3,.88) 62%,
+      rgba(52,19,5,.68) 71%, rgba(85,33,9,.42) 81%,
+      rgba(115,47,14,.16) 92%, rgba(120,50,15,0) 100%);
+    animation: charIn .6s ease-out;
+  }
+  @keyframes charIn { from { opacity: 0; transform: translate(-50%, -50%) scale(.5); } }
+  #streak.heat2 .sicon > i {
+    transform-origin: 50% 85%;
+    filter: drop-shadow(1.5px 0 0 #2a1206) drop-shadow(-1.5px 0 0 #2a1206)
+            drop-shadow(0 1.5px 0 #2a1206) drop-shadow(0 -1.5px 0 #2a1206)
+            drop-shadow(0 0 3px #ff8a00); /* tight glow: a wide one would paint over the burn mark */
+    animation: flicker 1.3s ease-in-out infinite;
+  }
+  @keyframes heatPulse {
+    0%, 100% { text-shadow: 0 1.5px 0 rgba(255,228,185,.45), 0 0 6px rgba(255,120,20,.7), 0 0 18px rgba(255,80,0,.45); }
+    50%      { text-shadow: 0 1.5px 0 rgba(255,228,185,.45), 0 0 10px rgba(255,150,30,.95), 0 0 30px rgba(255,60,0,.7); }
+  }
+  @keyframes flicker {
+    0%, 100% { transform: scale(1) rotate(0deg); }
+    25%      { transform: scale(1.07, 1.12) rotate(-3deg); }
+    50%      { transform: scale(.97, 1.03) rotate(2deg); }
+    75%      { transform: scale(1.05, 1.08) rotate(-1deg); }
+  }
+  /* streak broken: the flame goes grey, shrinks and smokes out */
+  #streak.fizzling > span.out .sicon { opacity: 0; }
+  .fizzle {
+    position: absolute; transform: translate(-50%, -50%);
+    font-family: 'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji', sans-serif;
+    line-height: 1; pointer-events: none;
+    animation: fizzle 1.5s ease-in forwards;
+  }
+  @keyframes fizzle {
+    0%   { opacity: 1; filter: none; transform: translate(-50%, -50%) scale(1); }
+    30%  { opacity: 1; filter: grayscale(1) brightness(.55); transform: translate(-50%, -55%) scale(.8) rotate(-6deg); }
+    100% { opacity: 0; filter: grayscale(1) brightness(.3) blur(3px); transform: translate(-50%, -110%) scale(.35) rotate(8deg); }
+  }
+  .smoke {
+    position: absolute; width: 26px; height: 26px; border-radius: 50%;
+    background: radial-gradient(circle, rgba(70,62,55,.55) 0%, rgba(70,62,55,.25) 50%, rgba(70,62,55,0) 72%);
+    transform: translate(-50%, -50%); pointer-events: none; opacity: 0;
+    animation: smoke 1.9s ease-out forwards;
+  }
+  @keyframes smoke {
+    0%   { opacity: 0;  transform: translate(-50%, -50%) scale(.4); }
+    20%  { opacity: .9; }
+    100% { opacity: 0;  transform: translate(calc(-50% + var(--dx)), calc(-50% - 70px)) scale(2.6); }
+  }
+  /* session best tag, under the streak number */
+  #best {
+    position: absolute; left: 304px; top: 745px; transform: translateY(-50%) scale(.6);
+    font-family: 'Oswald', 'Impact', sans-serif; font-weight: 700;
+    font-size: 22px; letter-spacing: 4px; line-height: 1; white-space: nowrap;
+    color: #9a5a0c;
+    text-shadow: 0 1px 0 rgba(255,228,185,.5), 0 0 6px rgba(255,150,30,.45);
+    opacity: 0; transition: opacity .5s ease, transform .6s cubic-bezier(.3,1.6,.5,1);
+  }
+  #best.show { opacity: 1; transform: translateY(-50%) scale(1); }
+
   /* Trend arrow: green pointing up when beating lifetime, red pointing down when below */
   #arrow {
-    position: absolute; left: 166px; top: 590px; width: 52px; height: 56px;
+    position: absolute; left: 92px; top: 590px; width: 52px; height: 56px;
     opacity: 0; transform: rotate(0deg) scale(.6);
     transition: opacity .5s ease, transform .7s cubic-bezier(.3,1.6,.5,1), color .7s ease, filter .7s ease;
     color: #2f7a22;
@@ -129,13 +227,16 @@
 <body>
 <div id="stage">
   <img id="board" src="board.png" alt="">
+  <div id="sheet">
   <!-- left = just right of each label's colon, top = vertical centre of the label (board pixels) -->
   <div class="val hot" id="kills"   data-x="326" data-y="144" data-size="74"></div>
   <div class="val"     id="deaths"  data-x="366" data-y="238" data-size="74"></div>
   <div class="val"     id="assists" data-x="371" data-y="334" data-size="74"></div>
   <div class="val"     id="kda"     data-x="280" data-y="429" data-size="74"></div>
   <div class="val"     id="matches" data-x="388" data-y="524" data-size="74"></div>
-  <div class="val"     id="delta"   data-x="250" data-y="620" data-size="68" data-right="520"></div>
+  <div class="val"     id="delta"   data-x="176" data-y="618" data-size="84" data-right="520"></div>
+  <div class="val"     id="streak"  data-x="300" data-y="695" data-size="74" data-right="528"></div>
+  <div id="best">★ BEST</div>
   <div class="val"     id="winRate" data-x="348" data-y="790" data-size="86" data-right="528"></div>
   <div id="arrow" aria-hidden="true">
     <svg viewBox="0 0 60 64">
@@ -147,15 +248,54 @@
     </svg>
   </div>
   <div id="stamp"></div>
+  </div>
 </div>
 <script>
-  const RIGHT_EDGE = 458; // inner right edge of the parchment, in board pixels
   const stage = document.getElementById('stage');
   const board = document.getElementById('board');
+  const sheet = document.getElementById('sheet');
   const stamp = document.getElementById('stamp');
 
+  // ---------- layouts ----------
+  // board        = the parchment board on its own (OBS overlay and the Local Client)       →  /
+  // intermission = numbers only, placed onto the parchment built into the intermission scene  →  /intermission
+  // Both read the same live data from the server, so the numbers are always identical.
+  const params = new URLSearchParams(location.search);
+  const LAYOUT = location.pathname.startsWith('/intermission') || params.get('layout') === 'intermission' ? 'intermission' : 'board';
+  const LAYOUTS = {
+    board: { stage: [533, 920], rightEdge: 458 },
+    intermission: {
+      stage: [2000, 1125],                       // the scene image's size; any 16:9 source size works
+      sheet: { x: 1038.4, y: 157.6, scale: 0.7 }, // where the scene's parchment sits, and its size vs the board
+      hideBoard: true,
+      rightEdge: 474,                            // board pixels, before the sheet is scaled
+      // [x, y] in board pixels: x = just right of each colon, y = middle of the label
+      pos: {
+        kills: [322, 73], deaths: [369, 181], assists: [374, 281], kda: [279, 382], matches: [392, 479],
+        delta: [169, 576, 510], streak: [299, 659, 510], winRate: [349, 761, 510],
+      },
+      arrow: [87, 548],
+      best: [305, 709],
+      preview: 'intermission-preview.png',       // shown behind the numbers with ?preview, for lining up
+    },
+  };
+  const L = LAYOUTS[LAYOUT];
+  const [STAGE_W, STAGE_H] = L.stage;
+  const RIGHT_EDGE = L.rightEdge; // inner right edge of the parchment, in board pixels
+  stage.style.width = STAGE_W + 'px'; stage.style.height = STAGE_H + 'px';
+  if (L.hideBoard) board.style.display = 'none';
+  if (L.sheet) sheet.style.transform = `translate(${L.sheet.x}px, ${L.sheet.y}px) scale(${L.sheet.scale})`;
+  if (L.pos) for (const [id, [x, y, right]] of Object.entries(L.pos)) {
+    const el = document.getElementById(id);
+    el.dataset.x = x; el.dataset.y = y;
+    if (right) el.dataset.right = right;
+  }
+  if (L.arrow) Object.assign(document.getElementById('arrow').style, { left: L.arrow[0] + 'px', top: L.arrow[1] + 'px' });
+  if (L.best) Object.assign(document.getElementById('best').style, { left: L.best[0] + 'px', top: L.best[1] + 'px' });
+  if (L.preview && params.has('preview')) stage.style.backgroundImage = `url(${L.preview})`;
+
   function fitStage() {
-    const s = Math.min(innerWidth / 533, innerHeight / 920);
+    const s = Math.min(innerWidth / STAGE_W, innerHeight / STAGE_H);
     stage.style.transform = `scale(${s})`;
   }
   addEventListener('resize', fitStage); fitStage();
@@ -173,8 +313,15 @@
     kda: s => s.kda.toFixed(2),
     matches: s => String(s.matches),
     delta: s => s.delta == null ? '—' : (s.delta >= 0 ? '+' : '−') + Math.abs(s.delta).toFixed(4),
+    streak: s => {
+      const n = s.streak | 0;
+      if (!n) return '—';
+      const icon = n >= 3 ? '🔥' : n <= -3 ? '💩' : '';
+      return (n > 0 ? 'W' : 'L') + Math.abs(n) + icon;
+    },
     winRate: s => s.winRate == null ? '—' : s.winRate + '%',
   };
+  const STREAK_ICON = /(🔥|💩)$/u;
 
   function setValue(id, text, animate) {
     const el = document.getElementById(id);
@@ -188,20 +335,27 @@
     const span = document.createElement('span');
     // win rate: big digits, smaller % sign so the number itself can be as large as possible
     if (id === 'winRate' && text.endsWith('%')) span.innerHTML = text.slice(0, -1) + '<small class="pct">%</small>';
+    else if (id === 'streak' && STREAK_ICON.test(text)) {
+      const icon = text.match(STREAK_ICON)[1];
+      span.textContent = text.replace(STREAK_ICON, '');
+      const holder = document.createElement('span'); holder.className = 'sicon';
+      const glyph = document.createElement('i'); glyph.textContent = icon;
+      holder.appendChild(glyph); span.appendChild(holder);
+    }
     else span.textContent = text;
     if (cur && animate) {
       cur.classList.add('out');
       // timer, not animationend: paused animations (hidden source) must not leave old numbers behind
       setTimeout(() => cur.remove(), 600);
       span.classList.add('in');
+      // drop the burn-in class afterwards so resting effects (streak heat glow) can take over
+      setTimeout(() => span.classList.remove('in'), 1500);
     } else if (cur) cur.remove();
     el.appendChild(span);
     el.style.fontSize = base + 'px';
-    const w = span.getBoundingClientRect().width / currentScale();
+    // offsetWidth ignores the burn-in's starting zoom, so numbers aren't shrunk by mistake
+    const w = span.offsetWidth;
     if (w > room) el.style.fontSize = Math.floor(base * room / w) + 'px';
-  }
-  function currentScale() {
-    const m = stage.style.transform.match(/scale\(([\d.]+)\)/); return m ? Number(m[1]) : 1;
   }
 
   const arrow = document.getElementById('arrow');
@@ -220,9 +374,54 @@
     lastDir = dir;
   }
 
-  function render(state, animate) {
+  const streakEl = document.getElementById('streak');
+  const bestEl = document.getElementById('best');
+  function renderStreak(state) {
+    const n = state.streak | 0;
+    streakEl.classList.toggle('win', n > 0);
+    streakEl.classList.toggle('loss', n < 0);
+    streakEl.classList.toggle('heat1', n >= 3 && n < 5);
+    streakEl.classList.toggle('heat2', n >= 5);
+    // BEST: a 3+ win streak that matches or beats tonight's best
+    bestEl.classList.toggle('show', n >= 3 && n >= (state.bestStreak | 0));
+  }
+
+  // board-pixel centre of an element (the stage is scaled to the window)
+  function boardCentre(node) {
+    const r = node.getBoundingClientRect(), s = stage.getBoundingClientRect();
+    const k = s.width / STAGE_W;
+    return { x: (r.left + r.width / 2 - s.left) / k, y: (r.top + r.height / 2 - s.top) / k, size: r.height / k };
+  }
+  function fizzle(at) {
+    streakEl.classList.add('fizzling');
+    setTimeout(() => streakEl.classList.remove('fizzling'), 700);
+    const f = document.createElement('div');
+    f.className = 'fizzle'; f.textContent = '🔥';
+    Object.assign(f.style, { left: at.x + 'px', top: at.y + 'px', fontSize: at.size + 'px' });
+    stage.appendChild(f);
+    setTimeout(() => f.remove(), 1600);
+    [-14, 6, -4, 16, -10].forEach((dx, i) => {
+      const p = document.createElement('div');
+      p.className = 'smoke';
+      Object.assign(p.style, { left: (at.x + dx * .4) + 'px', top: (at.y - 4) + 'px', animationDelay: (0.25 + i * 0.12) + 's' });
+      p.style.setProperty('--dx', dx + 'px');
+      stage.appendChild(p);
+      setTimeout(() => p.remove(), 2600 + i * 120);
+    });
+  }
+
+  let lastStreak = null;
+  function render(state, animate, event) {
+    // a 3+ win streak just ended: remember where its flame was before the number changes
+    const broke = animate && event && event.type === 'matchEnd' && lastStreak >= 3 && (state.streak | 0) < 0;
+    const icon = broke && streakEl.querySelector('span:not(.out) .sicon');
+    const at = icon ? boardCentre(icon) : null;
+    if (at) streakEl.classList.add('fizzling');
     for (const id in fmt) setValue(id, fmt[id](state), animate);
+    renderStreak(state);
     renderArrow(state.delta, animate);
+    if (at) fizzle(at);
+    lastStreak = state.streak | 0;
   }
 
   function showStamp(result) {
@@ -238,7 +437,7 @@
     const es = new EventSource('/api/events');
     es.onmessage = e => {
       const { state, event } = JSON.parse(e.data);
-      render(state, !first);
+      render(state, !first, event);
       first = false;
       if (event && event.type === 'matchEnd') showStamp(event.result);
     };

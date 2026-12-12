@@ -20,7 +20,8 @@ const DEFAULT_CONFIG = {
   lifetime: { kills: null, deaths: null, assists: null },
   // How deaths are counted automatically from the game log:
   //   "match"  = +1 death when a match ends with you dead (you left after dying)  [default]
-  //   "downs"  = +1 for every downed screen, including ones you were revived from
+  //   "downs"  = +1 for every down, including being downed again after a revive (not the death screen
+  //              coming back after spectating - see the combat log notes below)
   //   "manual" = never; deaths only come from Touch Portal / the control panel
   deathTracking: 'match',
 };
@@ -38,10 +39,21 @@ const GAME_LOG = process.env.HUNT_LOG || config.gameLog;
 
 const freshSession = () => ({
   kills: 0, deaths: 0, assists: 0, matches: 0, extracts: 0,
+  // streak: +N = N extracts in a row, -N = N deaths in a row, 0 = no matches yet
+  streak: 0, bestStreak: 0,
   startedAt: new Date().toISOString(),
 });
+// update the streak for one finished match
+function recordResult(s, result) {
+  if (result === 'extract') {
+    s.streak = s.streak > 0 ? s.streak + 1 : 1;
+    s.bestStreak = Math.max(s.bestStreak, s.streak);
+  } else {
+    s.streak = s.streak < 0 ? s.streak - 1 : -1;
+  }
+}
 let session = { ...freshSession(), ...(readJson(STATE_FILE, {}).session || {}) };
-const live = { inMatch: false, downs: 0, lastDownAt: 0, exitReason: null, logFound: false, lastResult: null };
+const live = { inMatch: false, downs: 0, screens: 0, lastDownAt: 0, exitReason: null, logFound: false, lastResult: null };
 const undoStack = [];
 
 function readJson(file, fallback) {
@@ -87,12 +99,20 @@ function change(mutator, event) {
   undoStack.push(JSON.stringify(session));
   if (undoStack.length > 100) undoStack.shift();
   mutator(session);
-  for (const key of ['kills', 'deaths', 'assists', 'matches', 'extracts']) session[key] = Math.max(0, session[key] | 0);
+  for (const key of ['kills', 'deaths', 'assists', 'matches', 'extracts', 'bestStreak']) session[key] = Math.max(0, session[key] | 0);
   session.extracts = Math.min(session.extracts, session.matches);
+  session.streak |= 0;
   writeJson(STATE_FILE, { session });
   broadcast(event);
 }
-function log(...args) { console.log(new Date().toLocaleTimeString(), ...args); }
+// everything printed in the console also goes to server.log, so a session can be checked afterwards
+const LOG_FILE = path.join(ROOT, 'server.log');
+try { if (fs.statSync(LOG_FILE).size > 1024 * 1024) fs.renameSync(LOG_FILE, path.join(ROOT, 'server.old.log')); } catch {}
+function log(...args) {
+  const now = new Date();
+  console.log(now.toLocaleTimeString(), ...args);
+  try { fs.appendFileSync(LOG_FILE, `${now.toLocaleString()} ${args.join(' ')}\n`); } catch {}
+}
 
 // ---------- Game.log watcher ----------
 let logOffset = null; // null = first look: skip to the end, don't replay old matches
@@ -116,10 +136,47 @@ function pollLog() {
   });
 }
 
+// ---------- telling real downs from the death screen coming back ----------
+// Since the Dec 2026 game update, Hunt writes "Client_OnCombatLogReceived" (the record of who downed you)
+// within a second of every real down. When the death screen reopens because the teammate you were
+// spectating died, or because you pressed Stop Spectating, there is no combat log. So:
+//   first death screen of a match      -> always a down
+//   later death screen + combat log    -> a new down (you were revived and downed again)
+//   later death screen, no combat log  -> not a new down
+// Game versions from before the update don't write the combat log, so there every death screen counts.
+const COMBAT_WINDOW_S = 3;   // combat log this close (in log seconds) to the death screen opening
+const COMBAT_WAIT_MS = 4000; // how long to wait for a combat log written just after the death screen
+let combatLogSeen = false;   // this game version writes combat logs
+let lastCombatSec = null;
+let pendingScreen = null;    // a death screen waiting for its combat log
+const logSec = line => { const m = /^<(\d\d):(\d\d):(\d\d)>/.exec(line); return m ? +m[1] * 3600 + +m[2] * 60 + +m[3] : null; };
+const secApart = (a, b) => { const d = Math.abs(a - b) % 86400; return Math.min(d, 86400 - d); };
+
+function countDown(why) {
+  live.downs++; live.lastDownAt = Date.now();
+  log(`Downed (${live.downs} this match)${why}`);
+  if (config.deathTracking === 'downs') change(s => { s.deaths++; }, { type: 'stat', stat: 'deaths', delta: 1, auto: true });
+  else broadcast({ type: 'downed' });
+}
+function decideScreen(combat) {
+  const p = pendingScreen;
+  if (!p) return;
+  pendingScreen = null; clearTimeout(p.timer);
+  if (p.first) return countDown(combat ? '' : '  [first death screen of the match, no combat log]');
+  if (combat) return countDown('  [combat log: downed again after a revive]');
+  if (combatLogSeen) {
+    log('Death screen came back with no combat log - spectating/teammate died, not a new down, not counted');
+    return broadcast({ type: 'status' });
+  }
+  // older game version without combat logs: count every death screen
+  countDown('  [no combat log in this game version]');
+}
+
 function handleLogLine(line) {
   if (line.includes('CMetaMissionBag state: MissionStarted')) {
     if (!live.inMatch) {
-      Object.assign(live, { inMatch: true, downs: 0, lastDownAt: 0, exitReason: null });
+      Object.assign(live, { inMatch: true, downs: 0, screens: 0, lastDownAt: 0, exitReason: null });
+      decideScreen(false); lastCombatSec = null;
       log('Match started');
       broadcast({ type: 'matchStart' });
     }
@@ -127,17 +184,26 @@ function handleLogLine(line) {
   }
   if (!live.inMatch) return;
 
+  if (line.includes('OnCombatLogReceived')) {
+    combatLogSeen = true;
+    lastCombatSec = logSec(line);
+    if (pendingScreen && (pendingScreen.sec == null || lastCombatSec == null || secApart(lastCombatSec, pendingScreen.sec) <= COMBAT_WINDOW_S)) decideScreen(true);
+    return;
+  }
   if (line.includes("Starting UI state machine 'death/StateMachine'")) {
-    live.downs++; live.lastDownAt = Date.now();
-    log(`Downed (${live.downs} this match)`);
-    if (config.deathTracking === 'downs') change(s => { s.deaths++; }, { type: 'stat', stat: 'deaths', delta: 1, auto: true });
-    else broadcast({ type: 'downed' });
+    decideScreen(false); // an earlier screen still waiting
+    const sec = logSec(line);
+    pendingScreen = { sec, first: live.screens === 0 };
+    live.screens++;
+    if (lastCombatSec != null && sec != null && secApart(lastCombatSec, sec) <= COMBAT_WINDOW_S) return decideScreen(true);
+    pendingScreen.timer = setTimeout(() => decideScreen(false), COMBAT_WAIT_MS);
     return;
   }
   const m = line.match(/Client_OnDisconnect\(.*reasonType='(\w+)'/);
   if (m) { live.exitReason = m[1]; return; }
 
   if (line.includes('CMetaMissionBag state: ContentsDumped')) {
+    decideScreen(false);
     const reason = live.exitReason;
     const downedJustBefore = live.lastDownAt && Date.now() - live.lastDownAt < 30000;
     live.inMatch = false;
@@ -148,7 +214,7 @@ function handleLogLine(line) {
     live.lastResult = result;
     log(`Match ended: ${result === 'extract' ? 'EXTRACTED' : 'died'} (reason ${reason}, ${live.downs} downs)`);
     const countDeath = result === 'death' && config.deathTracking === 'match';
-    change(s => { s.matches++; if (result === 'extract') s.extracts++; if (countDeath) s.deaths++; }, { type: 'matchEnd', result });
+    change(s => { s.matches++; if (result === 'extract') s.extracts++; if (countDeath) s.deaths++; recordResult(s, result); }, { type: 'matchEnd', result });
   }
 }
 setInterval(pollLog, 1000);
@@ -190,9 +256,9 @@ const server = http.createServer((req, res) => {
     switch (action) {
       case 'state': return send(res, 200, snapshot());
       case 'extract':
-      case 'win': change(s => { s.matches++; s.extracts++; }, { type: 'matchEnd', result: 'extract', manual: true }); return send(res, 200, snapshot());
+      case 'win': change(s => { s.matches++; s.extracts++; recordResult(s, 'extract'); }, { type: 'matchEnd', result: 'extract', manual: true }); return send(res, 200, snapshot());
       case 'loss':
-      case 'died': change(s => { s.matches++; }, { type: 'matchEnd', result: 'death', manual: true }); return send(res, 200, snapshot());
+      case 'died': change(s => { s.matches++; recordResult(s, 'death'); }, { type: 'matchEnd', result: 'death', manual: true }); return send(res, 200, snapshot());
       case 'undo': {
         const prev = undoStack.pop();
         if (prev) { session = JSON.parse(prev); writeJson(STATE_FILE, { session }); broadcast({ type: 'undo' }); log('Undo'); }
@@ -213,9 +279,11 @@ const server = http.createServer((req, res) => {
           writeJson(CONFIG_FILE, config);
         }
         change(s => {
-          for (const key of ['kills', 'deaths', 'assists', 'matches', 'extracts']) {
+          // streak: positive = wins in a row, negative = losses in a row
+          for (const key of ['kills', 'deaths', 'assists', 'matches', 'extracts', 'streak', 'bestStreak']) {
             if (q.has(key)) s[key] = Number.parseInt(q.get(key), 10) || 0;
           }
+          s.bestStreak = Math.max(s.bestStreak | 0, s.streak | 0);
         }, { type: 'set' });
         return send(res, 200, snapshot());
       }
@@ -225,7 +293,8 @@ const server = http.createServer((req, res) => {
     }
   }
 
-  const file = p === '/' ? 'overlay.html' : p === '/control' ? 'control.html' : p.slice(1);
+  // /intermission is the same overlay page in its "numbers only" layout, so both show identical data
+  const file = p === '/' || p === '/intermission' ? 'overlay.html' : p === '/control' ? 'control.html' : p.slice(1);
   const full = path.join(ROOT, 'public', path.normalize(file));
   if (!full.startsWith(path.join(ROOT, 'public'))) return send(res, 403, 'forbidden', 'text/plain');
   fs.readFile(full, (err, data) => {
