@@ -22,7 +22,8 @@
   button:hover { background:#3f2f22; } button:active { transform: translateY(1px); }
   button.plus { background:#5a3415; border-color:#7a4a1f; }
   .wide { margin-top: 12px; }
-  .summary { display:grid; grid-template-columns: repeat(4,1fr); gap:12px; margin-top:12px; }
+  .summary { display:grid; grid-template-columns: repeat(5,1fr); gap:12px; margin-top:12px; }
+  .streak-win { color: #4caf50; } .streak-loss { color: #e05545; }
   .summary .num { font-size: 30px; margin:2px 0 0; }
   label { font-size:13px; color:var(--muted); display:block; margin-bottom:6px; }
   input { width:100%; font:inherit; color:var(--text); background:#120d0a; border:1px solid var(--line); border-radius:8px; padding:9px 10px; }
@@ -58,6 +59,7 @@
     <div class="card"><h2>Matches</h2><div class="num" id="matches">0</div></div>
     <div class="card"><h2>Extracts</h2><div class="num" id="extracts">0</div></div>
     <div class="card"><h2>Win rate</h2><div class="num" id="winRate">—</div></div>
+    <div class="card"><h2>Streak</h2><div class="num" id="streak">—</div><div class="hint" id="bestStreak"></div></div>
   </div>
 
   <div class="card wide">
@@ -71,7 +73,7 @@
 
   <div class="card wide">
     <h2 style="margin-bottom:10px">Lifetime &amp; session</h2>
-    <p class="hint">Enter your lifetime totals from before tonight (Hunt's stats screen). "vs lifetime" shows how tonight moves your lifetime KDA.</p>
+    <p class="hint">Enter your lifetime totals from before tonight (Hunt's stats screen). The arrow line shows how tonight moves your lifetime KDA.</p>
     <div class="row" style="align-items:end">
       <div><label for="ltKills">Lifetime kills</label><input id="ltKills" inputmode="numeric" placeholder="e.g. 2140"></div>
       <div><label for="ltDeaths">Lifetime deaths</label><input id="ltDeaths" inputmode="numeric" placeholder="e.g. 1010"></div>
@@ -121,6 +123,10 @@
     for (const k of ['kills', 'deaths', 'assists', 'matches', 'extracts']) $(k).textContent = s[k];
     $('kda').textContent = s.kda.toFixed(2);
     $('winRate').textContent = s.winRate == null ? '—' : s.winRate + '%';
+    const n = s.streak | 0;
+    $('streak').textContent = n > 0 ? `W${n}` : n < 0 ? `L${-n}` : '—';
+    $('streak').className = 'num ' + (n > 0 ? 'streak-win' : n < 0 ? 'streak-loss' : '');
+    $('bestStreak').textContent = s.bestStreak ? `Best tonight: W${s.bestStreak}` : '';
     if (!lifetimeTouched && s.lifetime) {
       $('ltKills').value = s.lifetime.kills ?? ''; $('ltDeaths').value = s.lifetime.deaths ?? ''; $('ltAssists').value = s.lifetime.assists ?? '';
     }
