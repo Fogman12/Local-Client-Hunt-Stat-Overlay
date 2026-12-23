@@ -14,7 +14,7 @@
     --board-h: 920px;
   }
   html, body { margin: 0; background: transparent; overflow: hidden; }
-  /* The stage is drawn at its native size (533x920 board, or 2000x1125 intermission scene)
+  /* The stage is drawn at its native size (533x920 board, 874x439 horizontal board, or 2000x1125 intermission scene)
      and scaled to whatever size the OBS source is */
   #stage {
     position: absolute; left: 0; top: 0;
@@ -257,13 +257,28 @@
   const stamp = document.getElementById('stamp');
 
   // ---------- layouts ----------
-  // board        = the parchment board on its own (OBS overlay and the Local Client)       →  /
+  // board        = the tall parchment board on its own (OBS overlay and the Local Client)  →  /
+  // horizontal   = the wide parchment board (matchmaking scene, or the Local Client)       →  /horizontal
   // intermission = numbers only, placed onto the parchment built into the intermission scene  →  /intermission
   // Both read the same live data from the server, so the numbers are always identical.
   const params = new URLSearchParams(location.search);
-  const LAYOUT = location.pathname.startsWith('/intermission') || params.get('layout') === 'intermission' ? 'intermission' : 'board';
+  const LAYOUT = location.pathname.startsWith('/intermission') || params.get('layout') === 'intermission' ? 'intermission'
+    : location.pathname.startsWith('/horizontal') || params.get('layout') === 'horizontal' ? 'horizontal' : 'board';
   const LAYOUTS = {
     board: { stage: [533, 920], rightEdge: 458 },
+    horizontal: {
+      stage: [874, 439],
+      image: 'board-horizontal.png',
+      rightEdge: 831,                            // inner right edge of the parchment
+      // [x, y, right edge, font size] in board pixels: x = just right of each colon, y = middle of the label.
+      // Left column numbers stop before the right column's labels start.
+      pos: {
+        kills: [286, 101, 432, 62], deaths: [333, 185, 432, 62], assists: [337, 268, 432, 62], kda: [248, 351, 432, 62],
+        matches: [693, 101, 831, 62], delta: [505, 185, 831, 56], streak: [667, 268, 831, 62], winRate: [720, 351, 831, 62],
+      },
+      arrow: [425, 158, 0.85],                   // in the blank label space before the second row's colon
+      best: [671, 312],                          // under the streak, in the gap above WIN RATE
+    },
     intermission: {
       stage: [2000, 1125],                       // the scene image's size; any 16:9 source size works
       sheet: { x: 1038.4, y: 157.6, scale: 0.7 }, // where the scene's parchment sits, and its size vs the board
@@ -283,14 +298,19 @@
   const [STAGE_W, STAGE_H] = L.stage;
   const RIGHT_EDGE = L.rightEdge; // inner right edge of the parchment, in board pixels
   stage.style.width = STAGE_W + 'px'; stage.style.height = STAGE_H + 'px';
+  if (L.image) board.src = L.image;
+  // the sheet is the board's own size, except on the intermission scene where it's the tall board scaled onto the scene
+  if (!L.sheet) { sheet.style.width = STAGE_W + 'px'; sheet.style.height = STAGE_H + 'px'; }
   if (L.hideBoard) board.style.display = 'none';
   if (L.sheet) sheet.style.transform = `translate(${L.sheet.x}px, ${L.sheet.y}px) scale(${L.sheet.scale})`;
-  if (L.pos) for (const [id, [x, y, right]] of Object.entries(L.pos)) {
+  if (L.pos) for (const [id, [x, y, right, size]] of Object.entries(L.pos)) {
     const el = document.getElementById(id);
     el.dataset.x = x; el.dataset.y = y;
     if (right) el.dataset.right = right;
+    if (size) el.dataset.size = size;
   }
-  if (L.arrow) Object.assign(document.getElementById('arrow').style, { left: L.arrow[0] + 'px', top: L.arrow[1] + 'px' });
+  if (L.arrow) Object.assign(document.getElementById('arrow').style, { left: L.arrow[0] + 'px', top: L.arrow[1] + 'px' },
+    L.arrow[2] ? { width: 52 * L.arrow[2] + 'px', height: 56 * L.arrow[2] + 'px' } : {});
   if (L.best) Object.assign(document.getElementById('best').style, { left: L.best[0] + 'px', top: L.best[1] + 'px' });
   if (L.preview && params.has('preview')) stage.style.backgroundImage = `url(${L.preview})`;
 

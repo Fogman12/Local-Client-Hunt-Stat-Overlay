@@ -7,7 +7,11 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 
-const BOARD_W = 533, BOARD_H = 920;
+// the two board shapes: tall (same as the stream overlay) or wide; pick one in the tray or with "layout" in client-settings.json
+const LAYOUTS = {
+  vertical:   { size: [533, 920], path: '/',           label: 'Vertical (tall)' },
+  horizontal: { size: [874, 439], path: '/horizontal', label: 'Horizontal (wide)' },
+};
 const SERVER_DIR = path.join(__dirname, 'server');
 const SETTINGS_FILE = path.join(__dirname, 'client-settings.json');
 
@@ -27,7 +31,7 @@ const DEFAULT_HOTKEYS = {
   death: 'Ctrl+Alt+D',
   undo: 'Ctrl+Alt+Z',
 };
-const DEFAULTS = { scale: 0.4, opacity: 1, visible: true, x: null, y: null };
+const DEFAULTS = { layout: 'vertical', scale: 0.4, opacity: 1, visible: true, x: null, y: null };
 const settings = { ...DEFAULTS, ...readJson(SETTINGS_FILE, {}) };
 settings.hotkeys = { ...DEFAULT_HOTKEYS, ...(settings.hotkeys || {}) };
 
@@ -66,8 +70,11 @@ function api(action) {
 }
 
 // ---------- window ----------
+const layout = () => LAYOUTS[settings.layout] || LAYOUTS.vertical;
+const boardUrl = () => `${BASE}${layout().path}`;
 function sizeFor(scale) {
-  return { width: Math.round(BOARD_W * scale), height: Math.round(BOARD_H * scale) };
+  const [w, h] = layout().size;
+  return { width: Math.round(w * scale), height: Math.round(h * scale) };
 }
 function defaultPosition(size) {
   const wa = screen.getPrimaryDisplay().workArea;
@@ -89,8 +96,8 @@ function createWindow() {
   win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   win.setIgnoreMouseEvents(true); // clicks go straight through to the game
   win.setOpacity(settings.opacity);
-  win.loadURL(`${BASE}/`);
-  win.webContents.on('did-fail-load', () => setTimeout(() => win && win.loadURL(`${BASE}/`), 1000));
+  win.loadURL(boardUrl());
+  win.webContents.on('did-fail-load', () => setTimeout(() => win && win.loadURL(boardUrl()), 1000));
   win.once('ready-to-show', () => { if (settings.visible) win.showInactive(); });
   win.on('moved', saveSettings);
 }
@@ -126,6 +133,15 @@ async function setEditMode(on) {
     saveSettings();
   }
   buildTrayMenu();
+}
+// switch between the tall and wide board; keeps the size % and the top-left corner
+function setLayout(name) {
+  if (!LAYOUTS[name] || name === settings.layout) return;
+  settings.layout = name;
+  const b = win.getBounds();
+  win.setBounds({ x: b.x, y: b.y, ...sizeFor(settings.scale) });
+  win.loadURL(boardUrl());
+  saveSettings(); buildTrayMenu();
 }
 function resetPosition() {
   const size = sizeFor(settings.scale);
@@ -181,6 +197,8 @@ function buildTrayMenu() {
         label: `${Math.round(s * 100)}%`, type: 'radio', checked: Math.abs(settings.scale - s) < 0.001, click: () => setScale(s) })) },
     { label: `Opacity: ${Math.round(settings.opacity * 100)}%`, submenu: [1, 0.9, 0.8, 0.7, 0.6, 0.5].map(o => ({
         label: `${Math.round(o * 100)}%`, type: 'radio', checked: Math.abs(settings.opacity - o) < 0.001, click: () => setOpacity(o) })) },
+    { label: `Layout: ${layout().label}`, submenu: Object.entries(LAYOUTS).map(([name, l]) => ({
+        label: l.label, type: 'radio', checked: settings.layout === name, click: () => setLayout(name) })) },
     { label: 'Reset position', click: resetPosition },
     { type: 'separator' },
     { label: 'Open control panel', click: () => shell.openExternal(`http://localhost:${PORT}/control`) },

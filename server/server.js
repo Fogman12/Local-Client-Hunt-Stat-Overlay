@@ -24,6 +24,10 @@ const DEFAULT_CONFIG = {
   //              coming back after spectating - see the combat log notes below)
   //   "manual" = never; deaths only come from Touch Portal / the control panel
   deathTracking: 'match',
+  // When you open Hunt's "Last Mission Statistics" page, read "Your Kills" and "Kill Assists" off the
+  // screen (Windows' built-in text recognition, nothing saved) and fix this match's kills/assists to match.
+  // Needs Hunt in borderless/windowed mode on the main monitor. false = off.
+  lastMissionCheck: true,
 };
 
 const config = { ...DEFAULT_CONFIG, ...readJson(CONFIG_FILE, {}) };
@@ -114,16 +118,126 @@ function log(...args) {
   try { fs.appendFileSync(LOG_FILE, `${now.toLocaleString()} ${args.join(' ')}\n`); } catch {}
 }
 
+// ---------- Last Mission Statistics check ----------
+// The kills/assists counted for the latest match: session totals when it started, so the match's own
+// numbers are always "now minus then" (Touch Portal presses, undo and earlier fixes all included).
+let matchTally = null; // { kills, assists } at match start, plus ended: true once it's over
+
+const lastMission = (() => {
+  const { spawn } = require('child_process');
+  const SCRIPT = path.join(ROOT, 'last-mission-read.ps1');
+  const GIVE_UP_MS = 60000; // stop reading if the page stays open this long without a clean read
+  let proc = null, ready = false, buf = '', failures = 0, disabled = false, blackWarned = false;
+  let reading = null; // { tally, reads: [], started, timer, closing }
+  let inFlight = false;
+  const enabled = () => !disabled && config.lastMissionCheck !== false && process.platform === 'win32' && fs.existsSync(SCRIPT);
+
+  function launch() {
+    if (proc || !enabled()) return;
+    ready = false; buf = '';
+    proc = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', SCRIPT], { windowsHide: true });
+    proc.stdout.setEncoding('utf8');
+    proc.stdout.on('data', d => {
+      buf += d;
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) { onLine(buf.slice(0, i).trim()); buf = buf.slice(i + 1); }
+    });
+    proc.stderr.on('data', () => {});
+    proc.on('error', () => {});
+    proc.on('exit', () => {
+      proc = null; ready = false; inFlight = false;
+      if (++failures >= 3) { disabled = true; log('Last Mission Statistics: screen reader keeps stopping, turned off until restart'); }
+      if (reading) setTimeout(ask, 500);
+    });
+  }
+  function ask() {
+    if (!reading) return;
+    if (!proc) return launch();
+    if (ready && !inFlight) { inFlight = true; proc.stdin.write('read\n'); }
+  }
+  function onLine(l) {
+    if (l === 'READY') { ready = true; failures = 0; return ask(); }
+    inFlight = false;
+    if (!reading) return;
+    if (l === 'BLACK') {
+      if (!blackWarned) {
+        blackWarned = true;
+        log('Last Mission Statistics: the screen grab is black, so the page can\'t be read. Hunt is probably in exclusive fullscreen - use borderless/windowed.');
+      }
+    } else if (l.startsWith('ERR')) {
+      log(`Last Mission Statistics: ${l}`);
+    } else if (l.startsWith('OK ')) {
+      const [, k, a] = /^OK (\d+) (\d+)/.exec(l) || [];
+      if (k != null) {
+        reading.reads.push([+k, +a]);
+        const n = reading.reads.length;
+        // two reads in a row that agree = done
+        if (n >= 2 && reading.reads[n - 1][0] === reading.reads[n - 2][0] && reading.reads[n - 1][1] === reading.reads[n - 2][1]) return finish();
+      }
+    }
+    // the page closed while this read was being made: use what we have
+    if (reading.closing || Date.now() - reading.started > GIVE_UP_MS) return finish();
+    setTimeout(ask, 250);
+  }
+  // use what was read: the latest clean read, if any
+  function finish() {
+    const r = reading; reading = null;
+    if (!r) return;
+    clearTimeout(r.timer);
+    const last = r.reads[r.reads.length - 1];
+    if (!last) { log('Last Mission Statistics: closed before the numbers could be read, not checked'); return; }
+    const [kills, assists] = last;
+    log(`Last Mission Statistics: Your Kills ${kills}, Kill Assists ${assists}`);
+    const t = r.tally;
+    if (t !== matchTally) { log('Last Mission Statistics: a new match started meanwhile, not adjusted'); return; }
+    const hadK = session.kills - t.kills, hadA = session.assists - t.assists;
+    if (hadK < 0 || hadA < 0) { log('Last Mission Statistics: tonight\'s numbers were reset or set by hand since this match started, not adjusted'); return; }
+    if (hadK === kills && hadA === assists) {
+      log(`Match - no adjustments needed (overlay had ${kills} kills, ${assists} assists this match)`);
+      return;
+    }
+    const parts = [];
+    if (hadK !== kills) parts.push(`Your Kills ${hadK} -> ${kills} (${kills > hadK ? '+' : ''}${kills - hadK})`);
+    if (hadA !== assists) parts.push(`Kill Assists ${hadA} -> ${assists} (${assists > hadA ? '+' : ''}${assists - hadA})`);
+    change(s => { s.kills += kills - hadK; s.assists += assists - hadA; }, { type: 'stat', stat: 'lastMission', auto: true });
+    log(`Mismatch - ${parts.join(', ')}. Tonight now: ${session.kills} kills, ${session.assists} assists`);
+  }
+  return {
+    // warm up after a match ends, so the first read is instant when the page opens
+    prepare() { launch(); },
+    pageOpened() {
+      if (!enabled()) return;
+      if (!matchTally || !matchTally.ended) {
+        log('Last Mission Statistics opened, but this server didn\'t see that match from the start - not checked');
+        return;
+      }
+      if (reading) return;
+      reading = { tally: matchTally, reads: [], started: Date.now() };
+      reading.timer = setTimeout(finish, GIVE_UP_MS + 5000);
+      ask();
+    },
+    // let a read that's already under way finish first
+    pageClosed() { if (!reading) return; if (inFlight) reading.closing = true; else finish(); },
+    shutdown() { if (proc) { try { proc.stdin.end('quit\n'); } catch {} proc.kill(); } },
+  };
+})();
+process.on('exit', () => lastMission.shutdown());
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGBREAK']) process.on(sig, () => { lastMission.shutdown(); process.exit(0); });
+
 // ---------- Game.log watcher ----------
 let logOffset = null; // null = first look: skip to the end, don't replay old matches
 let partial = '';
+let polling = false; // one read of Game.log at a time, so lines stay in order
 function pollLog() {
+  if (polling) return;
+  polling = true;
   fs.stat(GAME_LOG, (err, st) => {
-    if (err) { if (live.logFound) { live.logFound = false; broadcast({ type: 'status' }); } return; }
+    const done = () => { polling = false; };
+    if (err) { done(); if (live.logFound) { live.logFound = false; broadcast({ type: 'status' }); } return; }
     if (!live.logFound) { live.logFound = true; broadcast({ type: 'status' }); }
-    if (logOffset === null) { logOffset = st.size; return; }
+    if (logOffset === null) { logOffset = st.size; return done(); }
     if (st.size < logOffset) { logOffset = 0; partial = ''; log('Game.log restarted (new game launch)'); }
-    if (st.size === logOffset) return;
+    if (st.size === logOffset) return done();
     const stream = fs.createReadStream(GAME_LOG, { start: logOffset, end: st.size - 1, encoding: 'utf8' });
     logOffset = st.size;
     let chunk = '';
@@ -131,8 +245,9 @@ function pollLog() {
     stream.on('end', () => {
       const lines = (partial + chunk).split(/\r?\n/);
       partial = lines.pop();
-      lines.forEach(handleLogLine);
+      try { lines.forEach(handleLogLine); } finally { done(); }
     });
+    stream.on('error', done);
   });
 }
 
@@ -173,9 +288,15 @@ function decideScreen(combat) {
 }
 
 function handleLogLine(line) {
+  // Hunt's Last Mission Statistics page (opened from the menu after a match)
+  if (line.includes("Starting UI state machine 'lastmatch/StateMachine'")) return lastMission.pageOpened();
+  if (line.includes("Stopping UI state machine 'lastmatch/StateMachine'")) return lastMission.pageClosed();
+
   if (line.includes('CMetaMissionBag state: MissionStarted')) {
     if (!live.inMatch) {
       Object.assign(live, { inMatch: true, downs: 0, screens: 0, lastDownAt: 0, exitReason: null });
+      lastMission.pageClosed();
+      matchTally = { kills: session.kills, assists: session.assists, ended: false };
       decideScreen(false); lastCombatSec = null;
       log('Match started');
       broadcast({ type: 'matchStart' });
@@ -204,6 +325,8 @@ function handleLogLine(line) {
 
   if (line.includes('CMetaMissionBag state: ContentsDumped')) {
     decideScreen(false);
+    if (matchTally) matchTally.ended = true;
+    lastMission.prepare();
     const reason = live.exitReason;
     const downedJustBefore = live.lastDownAt && Date.now() - live.lastDownAt < 30000;
     live.inMatch = false;
@@ -217,7 +340,7 @@ function handleLogLine(line) {
     change(s => { s.matches++; if (result === 'extract') s.extracts++; if (countDeath) s.deaths++; recordResult(s, result); }, { type: 'matchEnd', result });
   }
 }
-setInterval(pollLog, 1000);
+setInterval(pollLog, 250); // 4x a second: the Last Mission Statistics page is often open for only a second
 pollLog();
 
 // ---------- HTTP ----------
@@ -293,8 +416,8 @@ const server = http.createServer((req, res) => {
     }
   }
 
-  // /intermission is the same overlay page in its "numbers only" layout, so both show identical data
-  const file = p === '/' || p === '/intermission' ? 'overlay.html' : p === '/control' ? 'control.html' : p.slice(1);
+  // /horizontal and /intermission are the same overlay page in other layouts, so all show identical data
+  const file = p === '/' || p === '/horizontal' || p === '/intermission' ? 'overlay.html' : p === '/control' ? 'control.html' : p.slice(1);
   const full = path.join(ROOT, 'public', path.normalize(file));
   if (!full.startsWith(path.join(ROOT, 'public'))) return send(res, 403, 'forbidden', 'text/plain');
   fs.readFile(full, (err, data) => {
