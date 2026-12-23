@@ -23,7 +23,8 @@ Set Hunt's **Window Mode** to **Borderless** or **Windowed**. In exclusive **Ful
 ## Where the stats come from
 - If the stream `start.bat` server is already running, the overlay uses it. You get the same numbers as OBS and the same Touch Portal buttons.
 - If it isn't running, the overlay starts its own copy from the `server` folder. That copy also serves OBS at `http://localhost:7777/`, so you can use just this app instead of `start.bat` from the stream obs app.
-- Settings such as lifetime totals, `deathTracking` and the `gameLog` path are in `server/config.json`. They work the same way as in the main overlay.
+- Settings such as lifetime totals, `deathTracking`, `lastMissionCheck` and the `gameLog` path are in `server/config.json`. They work the same way as in the main overlay.
+- Kills and assists are corrected from the Last Mission Statistics page the same way as in the main overlay. Keep Hunt in borderless or windowed mode for that.
 - The board, win streak (W/L with 🔥 and 💩), lifetime arrow and stamps are identical to the OBS overlay.
 
 ## Hotkeys
@@ -56,7 +57,10 @@ The **Hotkeys** menu shows each current key and marks any that are invalid or al
 
 **Pick keys Hunt doesn't use.** A hotkey is captured before Hunt sees it, so binding something like `F` or `Shift` alone would stop it from working in the game.
 
-Size, opacity, position and hotkeys are all saved in `client-settings.json`.
+## Vertical or horizontal
+In the tray menu, choose **Layout → Vertical (tall)** or **Layout → Horizontal (wide)**. Both show the same stats. The board switches right away and keeps its size % and top-left corner.
+
+Layout, size, opacity, position and hotkeys are all saved in `client-settings.json`.
 
 ## Streaming
 - With **Game Capture** in OBS, the overlay window doesn't appear on stream. Keep the Browser Source for viewers.
